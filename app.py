@@ -7,17 +7,24 @@ import tempfile
 
 st.set_page_config(page_title="Media Splitter App", page_icon="✂️")
 
-st.title("✂️ Webapp ตัดแบ่งไฟล์ Video / Audio")
-st.write("อัปโหลดไฟล์ของคุณ และกำหนดความยาว (นาที) ของแต่ละส่วนที่ต้องการแบ่ง")
+st.title("✂️ Webapp ตัดแบ่งไฟล์ Video / Audio ตามขนาด (MB)")
+st.write("อัปโหลดไฟล์ของคุณ และเลือกขนาด (MB) ของแต่ละส่วนที่ต้องการแบ่ง")
+
+# แจ้งเตือนผู้ใช้เกี่ยวกับการคำนวณขนาดไฟล์
+st.info("💡 หมายเหตุ: การตัดแบ่งตามขนาดไฟล์ (MB) เป็นการคำนวณเวลาโดยประมาณจากขนาดไฟล์ต้นฉบับ ขนาดไฟล์ที่ตัดออกมาอาจจะมีค่ามากหรือน้อยกว่าที่เลือกไว้เล็กน้อย ขึ้นอยู่กับ Bitrate ของวิดีโอครับ")
 
 # 1. ส่วนรับไฟล์จากผู้ใช้
 uploaded_file = st.file_uploader("เลือกไฟล์ Video หรือ Audio (รองรับ mp4, mp3, wav)", type=['mp4', 'mp3', 'wav'])
 
-# 2. ส่วนกำหนดค่าการตัด
-split_duration_minutes = st.number_input("ต้องการแบ่งความยาวส่วนละกี่นาที?", min_value=1.0, value=5.0, step=1.0)
+# 2. ส่วนกำหนดค่าการตัด (เปลี่ยนเป็น Dropdown List 100-200 MB เพิ่มทีละ 10)
+# สร้าง list ตัวเลข [100, 110, 120, ..., 200]
+size_options = list(range(100, 210, 10)) 
+target_size_mb = st.selectbox("ต้องการแบ่งไฟล์ขนาดประมาณส่วนละกี่ MB?", options=size_options, index=0)
 
 if uploaded_file is not None:
-    st.success(f"อัปโหลดไฟล์ {uploaded_file.name} สำเร็จ!")
+    # คำนวณขนาดไฟล์ต้นฉบับที่อัปโหลดเข้ามาเป็น MB
+    total_size_mb = uploaded_file.size / (1024 * 1024)
+    st.success(f"อัปโหลดไฟล์ {uploaded_file.name} สำเร็จ! (ขนาดไฟล์ต้นฉบับ: {total_size_mb:.2f} MB)")
     
     if st.button("เริ่มทำการตัดแบ่งไฟล์"):
         with st.spinner('กำลังประมวลผล... อาจใช้เวลาสักครู่ขึ้นอยู่กับขนาดไฟล์'):
@@ -25,6 +32,7 @@ if uploaded_file is not None:
                 # บันทึกไฟล์ที่อัปโหลดลง temp folder ก่อน
                 tfile = tempfile.NamedTemporaryFile(delete=False) 
                 tfile.write(uploaded_file.read())
+                tfile.close() # ปิดไฟล์ก่อนให้ moviepy เรียกใช้งาน
                 
                 # ตรวจสอบว่าเป็นไฟล์วิดีโอหรือเสียง
                 is_audio = uploaded_file.name.lower().endswith(('.mp3', '.wav'))
@@ -35,10 +43,17 @@ if uploaded_file is not None:
                     clip = VideoFileClip(tfile.name)
 
                 total_duration = clip.duration # วินาที
-                split_duration_seconds = split_duration_minutes * 60
                 
-                # คำนวณจำนวนไฟล์ทั้งหมด
-                num_parts = math.ceil(total_duration / split_duration_seconds)
+                # ตรวจสอบว่าไฟล์เล็กกว่าที่ต้องการแบ่งหรือไม่
+                if total_size_mb <= target_size_mb:
+                    split_duration_seconds = total_duration
+                    num_parts = 1
+                    st.warning("ขนาดไฟล์ต้นฉบับเล็กกว่าหรือเท่ากับขนาดที่ต้องการแบ่ง ระบบจะสร้างไฟล์เดียวครับ")
+                else:
+                    # คำนวณความยาวของเวลา (วินาที) ในแต่ละ Part ตามสัดส่วนของขนาดไฟล์
+                    # เช่น ถ้าต้องการ 100MB จากไฟล์เต็ม 500MB = ตัดเวลาทีละ 1/5 ของความยาวทั้งหมด
+                    split_duration_seconds = total_duration * (target_size_mb / total_size_mb)
+                    num_parts = math.ceil(total_duration / split_duration_seconds)
                 
                 # สร้างที่เก็บไฟล์ ZIP
                 zip_path = "splitted_files.zip"
